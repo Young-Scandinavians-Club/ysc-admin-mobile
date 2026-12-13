@@ -78,7 +78,7 @@ export function MembershipPlansScreen({ navigation, route }: Props) {
               <Text className="mb-3 px-1 text-xs text-zinc-400">
                 Tap a plan to take a card. Press and hold to record a cash or check payment.
               </Text>
-            ) : null
+            ) : undefined
           }
           renderItem={({ item }) => (
             <TouchableOpacity
