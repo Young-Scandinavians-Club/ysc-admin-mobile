@@ -207,7 +207,7 @@ export function MemberSearchScreen({ navigation, route }: Props) {
                 </View>
                 <Ionicons name="chevron-forward" size={18} color="#15803d" />
               </TouchableOpacity>
-            ) : null
+            ) : undefined
           }
           renderItem={({ item }) => (
             <TouchableOpacity
