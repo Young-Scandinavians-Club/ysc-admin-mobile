@@ -55,6 +55,21 @@ jobs:
           eas-version: latest
           token: ${{ secrets.EXPO_TOKEN }}
 
+      - name: Check out the latest release tag
+        id: tag
+        run: |
+          tag=$(git tag -l 'v*.*.*' | LC_ALL=C sort -V | tail -n 1)
+          if [ -z "$tag" ]; then
+            echo "::error::No v*.*.* release tag found to rebuild."
+            exit 1
+          fi
+          echo "Latest release tag: $tag"
+          git checkout --detach "$tag"
+          echo "name=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Install dependencies
+        run: npm ci
+
       - name: Check age of the latest iOS production build
         id: age
         env:
@@ -87,23 +102,6 @@ jobs:
             echo "Build is recent enough; nothing to do."
             echo "build=false" >> "$GITHUB_OUTPUT"
           fi
-
-      - name: Check out the latest release tag
-        if: steps.age.outputs.build == 'true'
-        id: tag
-        run: |
-          tag=$(git tag -l 'v*.*.*' | LC_ALL=C sort -V | tail -n 1)
-          if [ -z "$tag" ]; then
-            echo "::error::No v*.*.* release tag found to rebuild."
-            exit 1
-          fi
-          echo "Rebuilding $tag"
-          git checkout --detach "$tag"
-          echo "name=$tag" >> "$GITHUB_OUTPUT"
-
-      - name: Install dependencies
-        if: steps.age.outputs.build == 'true'
-        run: npm ci
 
       - name: Build iOS (production profile) and submit to TestFlight
         if: steps.age.outputs.build == 'true'
