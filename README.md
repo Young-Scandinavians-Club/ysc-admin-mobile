@@ -130,6 +130,13 @@ TestFlight app. Two workflows build automatically and publish to the repo's
 | Every push to `main` (i.e. every merged PR)                                          | [`sandbox-build`](.github/workflows/sandbox-build.yml) | Android only  | `preview`          | sandbox | —           | internal `.apk`   | the rolling [`sandbox-latest`](../../releases/tag/sandbox-latest) release, recreated on every push |
 | Pushing a version tag, e.g. `git tag v1.2.0 && git push origin v1.2.0` (from `main`) | [`release-build`](.github/workflows/release-build.yml) | iOS + Android | `production`       | prod    | TestFlight  | internal `.apk`   | the release for that tag                                                                          |
 
+A third workflow, [`testflight-refresh`](.github/workflows/testflight-refresh.yml),
+keeps the TestFlight build from expiring: every Monday it checks the newest
+finished iOS `production` build on EAS and, if it's 21+ days old, rebuilds the
+latest `v*` tag and submits it to TestFlight (new build number, same code), so
+there's never a build older than 28 days. Run it manually with **force** to
+rebuild immediately.
+
 So the team can always bookmark `sandbox-latest` for a current Android build
 to poke at, while a tagged release is the deliberate "ship this to prod"
 build — Android as an install link, iOS to TestFlight — with its own permanent

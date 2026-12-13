@@ -1,0 +1,129 @@
+name: TestFlight refresh
+
+# TestFlight builds expire, so testers lose the app if no new build is
+# uploaded for a long stretch. This workflow guarantees a fresh iOS build at
+# least every 28 days: it checks weekly, and when the newest finished iOS
+# `production` build on EAS is 21+ days old (so the *next* weekly check would
+# otherwise land past 28) it rebuilds the latest release tag and submits it to
+# TestFlight. `eas.json`'s `autoIncrement` gives the rebuild a new build number,
+# so it's accepted by App Store Connect as another build of the same version.
+#
+# Pushing a release tag (release-build.yml) also counts: any finished
+# production build resets the clock, so no redundant rebuild happens right
+# after a release.
+#
+# Run it manually with `force` to rebuild regardless of the age of the last
+# build (Actions → TestFlight refresh → Run workflow).
+on:
+  schedule:
+    - cron: '0 15 * * 1' # Mondays 15:00 UTC
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Rebuild even if the last iOS production build is recent
+        type: boolean
+        default: false
+
+concurrency:
+  group: testflight-refresh
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  # Rebuild once the last build is at least this old. The check runs weekly, so
+  # this must be <= 28 - 7 to keep every build under 28 days old.
+  MAX_AGE_DAYS: 21
+
+jobs:
+  refresh:
+    name: Rebuild iOS and submit to TestFlight
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Check age of the latest iOS production build
+        id: age
+        env:
+          FORCE: ${{ inputs.force }}
+        run: |
+          eas build:list \
+            --platform ios \
+            --build-profile production \
+            --status finished \
+            --limit 1 \
+            --json --non-interactive > latest.json
+
+          created=$(jq -r '.[0].createdAt // empty' latest.json)
+          if [ -z "$created" ]; then
+            echo "No finished iOS production build found; building."
+            echo "build=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          age_days=$(( ( $(date +%s) - $(date -d "$created" +%s) ) / 86400 ))
+          echo "Latest iOS production build: $created (${age_days} days old)"
+
+          if [ "$FORCE" = "true" ]; then
+            echo "Forced; building."
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          elif [ "$age_days" -ge "$MAX_AGE_DAYS" ]; then
+            echo "Build is ${age_days} days old (>= ${MAX_AGE_DAYS}); building."
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Build is recent enough; nothing to do."
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check out the latest release tag
+        if: steps.age.outputs.build == 'true'
+        id: tag
+        run: |
+          tag=$(git tag -l 'v*.*.*' | LC_ALL=C sort -V | tail -n 1)
+          if [ -z "$tag" ]; then
+            echo "::error::No v*.*.* release tag found to rebuild."
+            exit 1
+          fi
+          echo "Rebuilding $tag"
+          git checkout --detach "$tag"
+          echo "name=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Install dependencies
+        if: steps.age.outputs.build == 'true'
+        run: npm ci
+
+      - name: Build iOS (production profile) and submit to TestFlight
+        if: steps.age.outputs.build == 'true'
+        env:
+          TAG: ${{ steps.tag.outputs.name }}
+        run: |
+          eas build \
+            --platform ios \
+            --profile production \
+            --non-interactive \
+            --message "$TAG (TestFlight refresh)" \
+            --auto-submit \
+            --json > build.json
+
+      - name: Summary
+        if: steps.age.outputs.build == 'true'
+        env:
+          TAG: ${{ steps.tag.outputs.name }}
+        run: |
+          id=$(jq -r '.[0].id' build.json)
+          owner=$(jq -r '.expo.owner' app.json)
+          slug=$(jq -r '.expo.slug' app.json)
+          echo "Rebuilt **$TAG** for iOS and submitted it to TestFlight — [build details](https://expo.dev/accounts/$owner/projects/$slug/builds/$id)" >> "$GITHUB_STEP_SUMMARY"
