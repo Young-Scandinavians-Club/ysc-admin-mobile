@@ -132,7 +132,7 @@ TestFlight app. Two workflows build automatically and publish to the repo's
 
 A third workflow, [`testflight-refresh`](.github/workflows/testflight-refresh.yml),
 keeps the TestFlight build from expiring: every Monday it checks the newest
-finished iOS `production` build on EAS and, if it's 21+ days old, rebuilds the
+successful iOS submission to App Store Connect and, if it's 21+ days old, rebuilds the
 latest `v*` tag and submits it to TestFlight (new build number, same code), so
 there's never a build older than 28 days. Run it manually with **force** to
 rebuild immediately.
